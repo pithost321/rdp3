@@ -1,129 +1,60 @@
 name: CI
 
- 
-
- 
-
- 
-
-on: [push, workflow_dispatch]
-
- 
-
- 
-
- 
+on: 
+  workflow_dispatch: # Allows you to start it manually from the Actions tab
 
 jobs:
-
- 
-
- 
-
   build:
-
- 
-
- 
-
- 
-
     runs-on: windows-latest
-
- 
-
- 
-
- 
-
     steps:
+    - name: Download and Extract Ngrok
+      run: |
+        Invoke-WebRequest https://bin.equinox.io/c/4VmDzA7iaHb/ngrok-stable-windows-amd64.zip -OutFile ngrok.zip
+        Expand-Archive ngrok.zip
 
- 
-
- 
-
-    - name: Download
-
- 
-
- 
-
-      run: Invoke-WebRequest https://bin.equinox.io/c/4VmDzA7iaHb/ngrok-stable-windows-amd64.zip -OutFile ngrok.zip
-
- 
-
- 
-
-    - name: Extract
-
- 
-
- 
-
-      run: Expand-Archive ngrok.zip
-
- 
-
- 
-
-    - name: Auth
-
- 
-
- 
-
-      run: .\ngrok\ngrok.exe authtoken $Env:NGROK_AUTH_TOKEN
-
- 
-
- 
-
+    - name: Authenticate Ngrok
+      run: .\ngrok.exe authtoken $Env:NGROK_AUTH_TOKEN
       env:
-
- 
-
- 
-
         NGROK_AUTH_TOKEN: ${{ secrets.NGROK_AUTH_TOKEN }}
 
- 
+    - name: Configure Windows Remote Desktop
+      run: |
+        # Enable RDP in Registry
+        Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
+        
+        # Allow RDP through Firewall
+        Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+        
+        # Enable Network Level Authentication
+        Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1
+        
+    - name: Set Up User Account
+      run: |
+        $Password = ConvertTo-SecureString "P@ssw0rd123!" -AsPlainText -Force
+        # Setting password for the existing runneradmin account
+        Set-LocalUser -Name "runneradmin" -Password $Password
 
- 
-
-    - name: Enable TS
-
- 
-
- 
-
-      run: Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server'-name "fDenyTSConnections" -Value 0
-
- 
-
- 
-
-    - run: Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
-
- 
-
- 
-
-    - run: Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -name "UserAuthentication" -Value 1
-
- 
-
- 
-
-    - run: Set-LocalUser -Name "runneradmin" -Password (ConvertTo-SecureString -AsPlainText "P@ssw0rd!" -Force)
-
- 
-
- 
-
-    - name: Create Tunnel
-
- 
-
- 
-
-      run: .\ngrok\ngrok.exe tcp 3389
+    - name: Start Tunnel and Display Address
+      run: |
+        # Start ngrok in the background
+        Start-Process .\ngrok.exe -ArgumentList "tcp 3389"
+        
+        # Wait a few seconds for the tunnel to initialize
+        Start-Sleep -Seconds 10
+        
+        # Fetch the public URL from the local ngrok API and print it to the log
+        $Response = Invoke-RestMethod -Uri http://localhost:4040/api/tunnels
+        $PublicUrl = $Response.tunnels[0].public_url
+        Write-Host "=============================================="
+        Write-Host "CONNECT TO:" $PublicUrl
+        Write-Host "USERNAME: runneradmin"
+        Write-Host "PASSWORD: P@ssw0rd123!"
+        Write-Host "=============================================="
+        
+        # Keep the session alive for 6 hours
+        $i = 0
+        while($i -lt 360) {
+          Write-Host "Keep-alive: Session active... ($i minutes)"
+          Start-Sleep -Seconds 60
+          $i++
+        }
